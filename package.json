@@ -1,0 +1,31 @@
+{
+  "name": "agent-harness-frontend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Independent Vue frontend for Agent Harness",
+  "author": "AGI|林溪",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "packageManager": "npm@10.9.7",
+  "scripts": {
+    "dev": "vite",
+    "build": "vue-tsc -b && vite build",
+    "preview": "vite preview",
+    "typecheck": "vue-tsc -b"
+  },
+  "dependencies": {
+    "highlight.js": "^11.12.0",
+    "markdown-it": "^15.0.3",
+    "vue": "^3.5.13"
+  },
+  "devDependencies": {
+    "@types/markdown-it": "^14.2.0",
+    "@vitejs/plugin-vue": "^6.1.1",
+    "typescript": "^5.7.2",
+    "vite": "^8.4.2",
+    "vue-tsc": "^3.4.1"
+  }
+}
+
