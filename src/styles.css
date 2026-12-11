@@ -468,7 +468,13 @@ select:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .plugin-editor-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding-top: 14px; border-top: 1px solid var(--border); }
 .plugin-editor-actions .danger-text { margin-right: auto; }
 .plugin-editor-body > :is(.muted-copy, .inline-error) { margin: 12px 20px; }
-.message-activity { display: grid; gap: 6px; margin: 10px 0; }
+.message-activity { margin: 10px 0; min-width: 0; }
+.message-activity > summary { min-height: 44px; padding: 11px 0; cursor: pointer; color: var(--text-muted); font-size: 13px; }
+.message-activity > summary strong { margin-inline: 4px 8px; color: var(--text); }
+.message-activity > summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.message-activity-runs { display: grid; gap: 6px; }
+.recovery-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.recovery-actions .text-button { min-height: 44px; }
 .tool-permissions { display: grid; gap: 5px; }
 .tool-permissions label { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 38px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-raised); font-size: 12px; overflow-wrap: anywhere; }
 .tool-permissions input { flex: 0 0 auto; min-height: 0; accent-color: var(--accent); }

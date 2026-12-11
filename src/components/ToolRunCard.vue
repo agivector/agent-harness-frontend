@@ -5,7 +5,7 @@
 -->
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import type { ToolRun } from '../utils/toolRuns'
+import { toolRunFailed, type ToolRun } from '../utils/toolRuns'
 
 const toolLabels = new Map([
   ['calculator', '计算表达式'],
@@ -80,9 +80,7 @@ const summary = computed(() => {
   const count = Object.keys(args).length
   return count ? `${count} 个参数` : ''
 })
-const failed = computed(() => props.run.status === '已返回'
-  && /^(错误[:：]|工具执行失败[:：]|命令失败，退出码)/.test(props.run.result ?? ''))
-const statusLabel = computed(() => failed.value ? '执行失败' : props.run.status)
+const statusLabel = computed(() => toolRunFailed(props.run) ? '执行失败' : props.run.status)
 
 // 复制当前区块的原文本，避免带上界面标签。
 async function copy(text: string, label: string): Promise<void> {

@@ -12,7 +12,7 @@
 
 | 场景 | 选型 | Agent Harness 中的用法 |
 | --- | --- | --- |
-| 工具调用 | [Tool Call Card](https://www.affectui.com/components/tool-call-card) | **已复用**。对话与观测使用 [ToolRunCard.vue](../src/components/ToolRunCard.vue)，收起时显示动作、摘要和状态，展开后查看或复制原始信息。 |
+| 工具调用 | [Tool Call Card](https://www.affectui.com/components/tool-call-card) | **已复用**。对话与观测使用 [ToolRunCard.vue](../src/components/ToolRunCard.vue)，对话按轮次收起工具调用，摘要显示次数、失败和待审批状态。展开后复用单条工具卡，查看或复制原始信息。 |
 | 插件选择 | [Popover](https://www.affectui.com/components/popover) · [Checkbox](https://www.affectui.com/components/checkbox) | 保留搜索和多选，已选数量留在触发按钮上。将单个插件的连接状态与当前会话的选中状态分别标明。 |
 | 插件和模型配置 | [Dialog](https://www.affectui.com/components/dialog) · [Form Field](https://www.affectui.com/components/form-field) · [Segmented Control](https://www.affectui.com/components/segmented-control) | 统一弹窗、字段说明和反馈方式。区分「测试连接」「保存配置」「用于当前会话」三个动作。 |
 | 执行过程和工具切换 | [Segmented Control](https://www.affectui.com/components/segmented-control) · 已有 Tool Run Card | 执行过程先显示用户能快速理解的关键节点，时序图及事件明细可展开。观测面板使用 InspectorPanel.vue 的 Tabs，支持左右方向键、Home 和 End，表单与 JSON 模式可参考分段控制的外观。 |

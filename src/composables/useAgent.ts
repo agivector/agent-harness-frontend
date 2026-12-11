@@ -4,7 +4,7 @@
  * 描述：页面应用服务，统一编排会话、流式对话、审批、模型和 MCP 状态。
  */
 
-import { computed, reactive, ref } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { apiClient, PluginUnavailableError } from '../services/api'
 import type {
   AgentState,
@@ -18,6 +18,16 @@ import type {
   ToolEvent,
   TraceEvent,
 } from '../types'
+
+const pendingTurnPrefix = 'harness:pending-turn:'
+
+type PendingTurn = {
+  content: string
+  historySize: number
+  recoverySessionId?: string
+  assistant: ChatMessage
+  error: string
+}
 
 const emptyState = (): AgentState => ({
   historySize: 0,
@@ -45,6 +55,7 @@ const emptyState = (): AgentState => ({
 export function useAgent() {
   const sessions = ref<SessionMeta[]>([])
   const activeSessionId = ref('')
+  const unavailableTurn = ref<{ sessionId: string; content: string } | null>(null)
   const modelState = ref<ModelState | null>(null)
   const plugins = ref<PluginSummary[]>([])
   const requiresPluginToken = ref(false)
@@ -59,7 +70,7 @@ export function useAgent() {
       messages: [] as ChatMessage[], state: emptyState(), liveTrace: [] as TraceEvent[],
       liveTools: [] as ToolEvent[], approval: null as ApprovalEvent | null,
       controller: null as AbortController | null, streaming: false, usingJsonChat: false,
-      pluginIds: [] as string[], error: '',
+      pluginIds: [] as string[], error: '', pendingTurn: null as PendingTurn | null,
       pluginRetry: null as { pluginId: string; content: string; message: string } | null,
     }
   }
@@ -76,6 +87,22 @@ export function useAgent() {
   const pluginIds = computed(() => view.value.pluginIds)
   const busySessionIds = computed(() => [...views].filter(([, current]) => current.streaming).map(([id]) => id))
   const activeSession = computed(() => sessions.value.find((item) => item.id === activeSessionId.value))
+
+  // 刷新页面前保存已经收到的内容和工具轨迹。
+  function savePendingTurns(): void {
+    for (const [id, current] of views) {
+      if (current.pendingTurn) storePendingTurn(id, current.pendingTurn)
+    }
+  }
+  onMounted(() => window.addEventListener('pagehide', savePendingTurns))
+  onUnmounted(() => window.removeEventListener('pagehide', savePendingTurns))
+
+  // 仅在已确认写入对话后删除旧会话的恢复记录。
+  function clearUnavailableTurn(sessionId?: string): void {
+    if (!sessionId || sessions.value.some((session) => session.id === sessionId)) return
+    storePendingTurn(sessionId, null)
+    unavailableTurn.value = findUnavailableTurn(sessions.value)
+  }
 
   // 更新插件菜单并移除各会话中已经删除的选项。
   async function refreshPlugins(): Promise<void> {
@@ -127,6 +154,7 @@ export function useAgent() {
     })
     try {
       sessions.value = await apiClient.listSessions()
+      unavailableTurn.value = findUnavailableTurn(sessions.value)
       if (sessions.value[0]) await selectSession(sessions.value[0].id)
     } catch (reason) {
       error.value = toMessage(reason)
@@ -147,7 +175,25 @@ export function useAgent() {
         ? saved.filter((id) => plugins.value.some((plugin) => plugin.id === id))
         : saved
       if (pluginIds.length !== saved.length) savePluginSelection(sessionId, pluginIds)
-      views.set(sessionId, { ...createView(), messages: history, state: latestState, pluginIds })
+      const current = { ...createView(), messages: history, state: latestState, pluginIds }
+      const pending = readPendingTurn(sessionId)
+      if (pending) {
+        const user = history[pending.historySize]
+        const answer = history[pending.historySize + 1]
+        if (user?.role === 'user' && user.content === pending.content && answer?.role === 'assistant') {
+          storePendingTurn(sessionId, null)
+          clearUnavailableTurn(pending.recoverySessionId)
+        } else {
+          pending.assistant.status ??= 'failed'
+          current.messages.push(
+            { id: `${pending.assistant.id}_input`, role: 'user', content: pending.content },
+            pending.assistant,
+          )
+          current.pendingTurn = pending
+          current.error = pending.error
+        }
+      }
+      views.set(sessionId, current)
     }
     activeSessionId.value = sessionId
     error.value = ''
@@ -172,6 +218,7 @@ export function useAgent() {
     sessions.value = await apiClient.deleteSession(sessionId)
     views.delete(sessionId)
     savePluginSelection(sessionId, [])
+    storePendingTurn(sessionId, null)
     if (sessionId === activeSessionId.value || !sessions.value.some((item) => item.id === activeSessionId.value)) {
       await selectSession(sessions.value[0].id)
     }
@@ -183,6 +230,7 @@ export function useAgent() {
     if (view.value.streaming) return
     await apiClient.resetSession(activeSessionId.value)
     const selection = view.value.pluginIds
+    storePendingTurn(activeSessionId.value, null)
     views.delete(activeSessionId.value)
     await selectSession(activeSessionId.value, selection)
     sessions.value = await apiClient.listSessions()
@@ -193,7 +241,10 @@ export function useAgent() {
     if (busySessionIds.value.length) return
     const cleared = sessions.value
     const replacement = await apiClient.clearSessions()
-    for (const { id } of cleared) savePluginSelection(id, [])
+    for (const { id } of cleared) {
+      savePluginSelection(id, [])
+      storePendingTurn(id, null)
+    }
     sessions.value = [replacement]
     views.clear()
     await selectSession(replacement.id)
@@ -203,7 +254,7 @@ export function useAgent() {
    * 发起一次流式对话。
    * 该方法实现 Observer：API Adapter 每收到事件，就更新对应的页面状态。
    */
-  async function sendMessage(text: string): Promise<void> {
+  async function sendMessage(text: string, recoverySessionId?: string): Promise<void> {
     const content = text.trim()
     if (!content || !activeSessionId.value || streaming.value) return
 
@@ -219,13 +270,19 @@ export function useAgent() {
     current.controller = controller
     const sessionId = activeSessionId.value
     const selectedPlugins = pluginStatus.value === 'ready' ? current.pluginIds.slice() : []
-    const turnId = `local_${++messageSequence}`
+    const historySize = current.state.historySize
+    const turnId = `local_${Date.now()}_${++messageSequence}`
     const assistantIndex = current.messages.length + 1
     current.messages.push(
       { id: `${turnId}_user`, role: 'user', content },
       { id: `${turnId}_assistant`, role: 'assistant', content: '', trace: current.liveTrace },
     )
     const assistantMessage = current.messages[assistantIndex]
+    current.pendingTurn = {
+      content, historySize, recoverySessionId, assistant: assistantMessage,
+      error: '这轮生成尚未确认完成，可检查已收到的内容。',
+    }
+    storePendingTurn(sessionId, current.pendingTurn)
     let completed = false
 
     try {
@@ -253,6 +310,9 @@ export function useAgent() {
             throw new Error(streamEvent.data.message)
           case 'done':
             completed = true
+            current.pendingTurn = null
+            storePendingTurn(sessionId, null)
+            clearUnavailableTurn(recoverySessionId)
             assistantMessage.content = streamEvent.data.answer
             assistantMessage.model = streamEvent.data.model
             assistantMessage.durationMs = streamEvent.data.durationMs
@@ -269,14 +329,21 @@ export function useAgent() {
     } catch (reason) {
       if (controller.signal.aborted) {
         if (!completed) assistantMessage.status = 'stopped'
+        if (current.pendingTurn) current.pendingTurn.error = '已停止生成，可编辑原消息后再次发送。'
       } else if (reason instanceof PluginUnavailableError && !completed) {
-        current.messages.splice(assistantIndex - 1, 2)
+        if (!assistantMessage.content && !current.liveTrace.length) {
+          current.messages.splice(assistantIndex - 1, 2)
+        }
         current.pluginRetry = { pluginId: reason.pluginId, content, message: reason.message }
+        assistantMessage.status = 'failed'
+        if (current.pendingTurn) current.pendingTurn.error = reason.message
       } else {
         current.error = toMessage(reason)
         if (!completed) assistantMessage.status = 'failed'
+        if (current.pendingTurn) current.pendingTurn.error = current.error
       }
     } finally {
+      if (current.pendingTurn) storePendingTurn(sessionId, current.pendingTurn)
       current.approval = null
       current.controller = null
       current.usingJsonChat = false
@@ -289,7 +356,7 @@ export function useAgent() {
     const retry = view.value.pluginRetry
     if (!retry || streaming.value) return
     selectPlugins(view.value.pluginIds.filter((id) => id !== retry.pluginId))
-    await sendMessage(retry.content)
+    await sendMessage(retry.content, view.value.pendingTurn?.recoverySessionId)
   }
 
   // 中断本轮流式连接，保留页面已接收的内容并标记停止。
@@ -355,6 +422,10 @@ export function useAgent() {
     pluginStatus,
     pluginIds,
     busySessionIds,
+    recoverableInput: computed(() => view.value.pendingTurn?.content ?? unavailableTurn.value?.content ?? ''),
+    recoverySessionId: computed(() => view.value.pendingTurn
+      ? view.value.pendingTurn.recoverySessionId
+      : unavailableTurn.value?.sessionId),
     streamError: computed(() => view.value.error),
     pluginRetry: computed(() => view.value.pluginRetry),
     error,
@@ -401,6 +472,47 @@ function savePluginSelection(sessionId: string, ids: string[]): void {
   } catch {
     // 会话内存保留选择，浏览器存储不可用时可继续聊天。
   }
+}
+
+// 使用当前浏览器标签页的存储恢复未完成的消息。
+function storePendingTurn(id: string, turn: PendingTurn | null): void {
+  try {
+    const key = pendingTurnPrefix + id
+    if (turn) sessionStorage.setItem(key, JSON.stringify(turn))
+    else sessionStorage.removeItem(key)
+  } catch {
+    // 浏览器存储不可用时仍可在当前页面编辑原消息。
+  }
+}
+
+function readPendingTurn(id: string): PendingTurn | null {
+  try {
+    const turn = JSON.parse(sessionStorage.getItem(pendingTurnPrefix + id) ?? 'null') as PendingTurn | null
+    return turn && typeof turn.content === 'string' && Number.isSafeInteger(turn.historySize)
+      && (turn.recoverySessionId === undefined || typeof turn.recoverySessionId === 'string')
+      && typeof turn.error === 'string' && turn.assistant?.role === 'assistant'
+      && typeof turn.assistant.content === 'string' ? turn : null
+  } catch {
+    return null
+  }
+}
+
+// 已失效会话只恢复输入，避免把另一会话的工具轨迹混入当前对话。
+function findUnavailableTurn(sessions: SessionMeta[]): { sessionId: string; content: string } | null {
+  const activeIds = new Set(sessions.map(({ id }) => id))
+  try {
+    for (let index = sessionStorage.length - 1; index >= 0; index--) {
+      const key = sessionStorage.key(index)
+      if (!key?.startsWith(pendingTurnPrefix)) continue
+      const sessionId = key.slice(pendingTurnPrefix.length)
+      if (activeIds.has(sessionId)) continue
+      const turn = readPendingTurn(sessionId)
+      if (turn?.content) return { sessionId, content: turn.content }
+    }
+  } catch {
+    // 标签页存储不可用时，仍可正常打开会话。
+  }
+  return null
 }
 
 function toMessage(reason: unknown): string {

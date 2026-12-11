@@ -15,6 +15,12 @@ export type ToolRun = {
   approval?: string
 }
 
+// 工具错误仍通过结果文本返回，摘要和单条卡片使用相同的判断。
+export function toolRunFailed(run: ToolRun): boolean {
+  return run.status === '已返回'
+    && /^(错误[:：]|工具执行失败[:：]|命令失败，退出码|\[MCP 错误\]|远程 MCP 工具调用失败。$)/.test(run.result ?? '')
+}
+
 // 按调用编号归并计划、审批、执行和返回事件。
 export function collectToolRuns(trace: TraceEvent[], streaming: boolean): ToolRun[] {
   const runs = new Map<string, ToolRun>()

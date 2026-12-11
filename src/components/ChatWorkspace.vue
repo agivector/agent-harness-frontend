@@ -25,6 +25,8 @@ const props = defineProps<{
   approval: ApprovalEvent | null
   error: string
   pluginRetryMessage?: string
+  recoverableInput: string
+  recoverySessionId?: string
   plugins: PluginSummary[]
   pluginIds: string[]
   pluginStatus: 'loading' | 'ready' | 'failed'
@@ -32,7 +34,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  send: [message: string]
+  send: [message: string, recoverySessionId?: string]
   approve: [allow: boolean, trust: boolean]
   reset: []
   toggleInspector: []
@@ -45,6 +47,12 @@ const emit = defineEmits<{
 }>()
 
 const draft = ref('')
+let draftRecoverySessionId: string | undefined
+watch(draft, (value) => {
+  if (!value) draftRecoverySessionId = undefined
+}, { flush: 'sync' })
+const messageInput = ref<HTMLTextAreaElement | null>(null)
+const canRestoreInput = computed(() => !props.streaming && props.available && !!props.recoverableInput)
 const messageList = ref<HTMLElement | null>(null)
 const composerTools = ref<HTMLElement | null>(null)
 const openMenu = ref<'plugins' | 'reasoning' | null>(null)
@@ -111,11 +119,20 @@ function onKeydown(event: KeyboardEvent): void {
   }
 }
 
+// 将原输入填回空白草稿，保留用户已经开始编辑的内容。
+async function restoreInput(): Promise<void> {
+  if (!canRestoreInput.value || draft.value.trim()) return
+  draft.value = props.recoverableInput
+  draftRecoverySessionId = props.recoverySessionId
+  await nextTick()
+  messageInput.value?.focus()
+}
+
 // 将有效草稿交给对话流程，并清空输入框。
 function submit(): void {
   const message = draft.value.trim()
   if (!message || props.streaming || !props.available) return
-  emit('send', message)
+  emit('send', message, draftRecoverySessionId)
   draft.value = ''
 }
 
@@ -194,16 +211,23 @@ watch(
 
     </div>
 
-    <div v-if="pluginRetryMessage || error" class="error-banner" role="alert">
-      {{ pluginRetryMessage || error }}
-      <button v-if="pluginRetryMessage" class="secondary-button compact" type="button"
-        :disabled="streaming || !available" @click="emit('retryWithoutPlugin')">移除插件并重试</button>
+    <div v-if="pluginRetryMessage || error || canRestoreInput" class="error-banner">
+      <span v-if="pluginRetryMessage || error" role="alert">{{ pluginRetryMessage || error }}</span>
+      <span v-else-if="recoverySessionId" role="status">原会话已失效，可在当前会话编辑原消息后发送。</span>
+      <span v-else role="status">本轮生成已停止，已保留原输入。</span>
+      <div v-if="pluginRetryMessage || canRestoreInput" class="recovery-actions">
+        <button v-if="canRestoreInput" class="text-button" type="button" :disabled="!!draft.trim()"
+          @click="restoreInput">编辑原消息</button>
+        <button v-if="pluginRetryMessage" class="secondary-button compact" type="button"
+          :disabled="streaming || !available" @click="emit('retryWithoutPlugin')">移除插件并重试</button>
+      </div>
     </div>
 
     <form class="composer" @submit.prevent="submit">
       <label class="sr-only" for="agent-message">输入发送给 Agent 的消息</label>
       <textarea
         id="agent-message"
+        ref="messageInput"
         v-model="draft"
         rows="1"
         maxlength="4000"

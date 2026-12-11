@@ -170,6 +170,8 @@ async function resetSession(): Promise<void> {
         :approval="agent.pendingApproval.value"
         :error="agent.error.value || agent.streamError.value"
         :plugin-retry-message="agent.pluginRetry.value?.message"
+        :recoverable-input="agent.recoverableInput.value"
+        :recovery-session-id="agent.recoverySessionId.value"
         :plugins="agent.plugins.value"
         :plugin-ids="agent.pluginIds.value"
         :plugin-status="agent.pluginStatus.value"

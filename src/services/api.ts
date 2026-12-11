@@ -142,8 +142,13 @@ export class ApiClient {
       observer({ event: 'done', data: result })
       return
     }
-    if (!response.ok || !response.body) {
-      throw new Error(`流式请求失败：${response.status}`)
+    if (!response.ok) {
+      const payload = await response.json().catch(() => null)
+      const detail = payload?.detail
+      throw new Error(typeof detail === 'string' ? detail : `流式请求失败：${response.status}`)
+    }
+    if (!response.body) {
+      throw new Error('流式响应缺少内容，请重试。')
     }
 
     const reader = response.body.getReader()
