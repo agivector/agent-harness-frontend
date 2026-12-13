@@ -10,3 +10,17 @@ dist/
 /vite.config.d.ts
 .playwright-cli/
 
+
+# 本机凭据和运行数据
+*.pem
+*.key
+*.p12
+*.pfx
+*.db
+*.db-*
+*.sqlite*
+.agent-harness/
+.ruff_cache/
+data/
+workspace/
+.venv/
