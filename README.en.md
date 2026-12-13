@@ -1,10 +1,21 @@
-# Agent Harness Frontend
+[简体中文](README.md)　·　[Quick start](#quick-start)　·　[Python runtime](https://github.com/agivector/agent-harness-backend/blob/main/README.en.md)　·　[Agent traces](https://github.com/agivector/agent-harness-backend/blob/main/docs/langfuse.md)　·　[MIT](LICENSE)
 
-[简体中文](README.md)
+![Agent Harness Vue workbench · Tool calls and execution details for an AgentScope research task](docs/images/workbench.png)
 
-Agent Harness is a workbench for orchestrating and observing agents. This project provides the Vue 3 interface. Its companion project, `agent-harness-backend`, provides the Python runtime. Both projects build and deploy independently.
+**Agent Harness** is a Vue 3 workbench for following an agent as it works. Read the streaming answer, inspect each tool call and approve actions without leaving the conversation.
 
-Maintained by **AGI|林溪**, Senior AI Engineer.
+## Follow a research task
+
+**“How far has AgentScope 2.0 progressed?”** The middle column shows the answer alongside the web requests. The panel on the right lists calls to GitHub, PyPI and the clock tool in order. Expand a card to check what the tool actually returned. The version numbers in the answer reflect that run.
+
+| In the workbench | What to inspect | Source |
+| --- | --- | --- |
+| Chat | Follow the stream and open a generated HTML preview. | [ChatWorkspace.vue](src/components/ChatWorkspace.vue) |
+| Tools | Inspect the arguments and result of a single call. | [ToolRunCard.vue](src/components/ToolRunCard.vue) |
+| Approval | Allow or decline a pending request. | [ApprovalCard.vue](src/components/ApprovalCard.vue) |
+| Inspector | Review the execution sequence, context usage and session state. | [InspectorPanel.vue](src/components/InspectorPanel.vue) |
+
+The [Python backend](https://github.com/agivector/agent-harness-backend/blob/main/README.en.md) runs the agent. The workbench connects through `VITE_API_BASE_URL`. For a breakdown of the same run by latency and token usage, [open the Langfuse example](https://github.com/agivector/agent-harness-backend/blob/main/docs/images/langfuse-trace.png).
 
 ## Features
 
@@ -56,3 +67,5 @@ See the [frontend UI guidelines in Chinese](docs/ui-guidelines.md) for Vue reuse
 ## License
 
 Released under the [MIT License](LICENSE).
+
+Maintained by **AGI|林溪**.
